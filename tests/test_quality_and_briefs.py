@@ -32,6 +32,17 @@ def test_template_brief_without_api_key(tables, monkeypatch):
     ctx = build_context(tables, lp_id=6, fund_id=2, our_firm=OUR_FIRM)  # LP 6 has a planted missing value
     text, source = generate_brief(ctx)
     assert source.startswith("template")
-    for section in ["## Snapshot", "## Fit for this fund", "## Data gaps to fix"]:
+    for section in ["### Snapshot", "### Fit for this fund", "### Data gaps to fix"]:
         assert section in text
-    assert "pe_actual_pct missing" in text
+    assert "Actual PE allocation is missing" in text
+    for junk in ["$nan", "NaN", "Unknown%", "pe_actual_pct", "Does Unknown"]:   # no raw values leak through
+        assert junk not in text
+
+
+def test_ai_output_is_validated():
+    import pytest
+    from lpintel.briefs import BriefError, _validate
+    with pytest.raises(BriefError, match="cut off"):
+        _validate("### Snapshot\n- partial", "max_tokens")
+    with pytest.raises(BriefError, match="missing sections"):
+        _validate("### Snapshot\n- only one section", "end_turn")

@@ -16,8 +16,11 @@ def test_page_renders(page, temp_db):
     assert not at.exception, at.exception
 
 
-def test_meeting_prep_generates_brief(temp_db):
-    at = AppTest.from_file(str(ROOT / "pages/3_Meeting_Prep.py"), default_timeout=30).run()
+def test_meeting_prep_generates_brief(temp_db, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    at = AppTest.from_file(str(ROOT / "pages/3_Meeting_Prep.py"), default_timeout=30)
+    at.secrets["ANTHROPIC_API_KEY"] = ""   # never call the real API from tests
+    at.run()
     at.button[0].click().run()
     assert not at.exception
     assert any("Snapshot" in m.value for m in at.markdown)
