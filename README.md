@@ -39,8 +39,8 @@ On Streamlit Community Cloud, put the key in the app's **Secrets** as `ANTHROPIC
 ```bash
 pytest -q
 ```
-13 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
-and a smoke test that renders every page. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
+18 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
+AI output validation, the hallucination check on brief figures, and a smoke test that renders every page. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
 
 ## How it works
 
@@ -64,6 +64,8 @@ Design choices:
   see *why* an LP ranks where it does.
 - **Token-efficient AI.** The brief sends one LP's compact context (~500 tokens) instead of the whole CRM (~9,000),
   a fixed system prompt that can be cached, and a capped output length. The exact prompt is visible in the app.
+- **Hallucination check.** Every dollar amount and percentage in a brief is checked against the data sent to the
+  model (allowing for rounding). The page shows "All figures verified" or lists any figure that doesn't trace back.
 
 ### Key formulas
 - `gap_pct = PE target % - PE actual %`
