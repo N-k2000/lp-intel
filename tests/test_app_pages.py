@@ -24,3 +24,4 @@ def test_meeting_prep_generates_brief(temp_db, monkeypatch):
     at.button[0].click().run()
     assert not at.exception
     assert any("Snapshot" in m.value for m in at.markdown)
+    assert any("All figures verified" in s.value for s in at.success)

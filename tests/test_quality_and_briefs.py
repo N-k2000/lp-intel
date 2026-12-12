@@ -46,3 +46,48 @@ def test_ai_output_is_validated():
         _validate("### Snapshot\n- partial", "max_tokens")
     with pytest.raises(BriefError, match="missing sections"):
         _validate("### Snapshot\n- only one section", "end_turn")
+
+
+# ---------- hallucination check ----------
+
+def test_template_briefs_fully_verify(tables, monkeypatch):
+    """The template only uses context figures, so every LP/fund brief must verify cleanly."""
+    from lpintel.briefs import verify_brief
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for lp_id in tables["lps"]["lp_id"]:
+        for fund_id in tables["funds"]["fund_id"]:
+            ctx = build_context(tables, lp_id=int(lp_id), fund_id=int(fund_id), our_firm=OUR_FIRM)
+            text, _ = generate_brief(ctx)
+            result = verify_brief(text, ctx)
+            assert result["checked"] > 0
+            assert result["unverified"] == [], (lp_id, fund_id, result)
+
+
+def test_fake_figures_are_flagged(tables, monkeypatch):
+    from lpintel.briefs import verify_brief
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    ctx = build_context(tables, lp_id=1, fund_id=2, our_firm=OUR_FIRM)
+    text, _ = generate_brief(ctx)
+    tampered = text.replace("### Talking points",
+                            "### Talking points\n- They committed $777M to credit last year at a 42.5% IRR.")
+    result = verify_brief(tampered, ctx)
+    assert "$777M" in result["unverified"]
+    assert "42.5%" in result["unverified"]
+    assert len(result["unverified"]) == 2   # the real figures still verify
+
+
+def test_verification_allows_rounding_but_not_wrong_numbers():
+    from lpintel.briefs import verify_brief
+    ctx = {"lp": {"room": "$1.9B", "aum": "$278M", "target": "10.8%", "gap": "+1.7 pts"},
+           "pipeline": {"probability": "20%"}}
+    ok = ("Room of $1.9B (about $2B, or $1,897M; $1.9 billion), ticket $278 million, "
+          "target 10.8% (roughly 11%), a 1.7% gap, 20 percent probability.")
+    assert verify_brief(ok, ctx) == {"checked": 9, "unverified": []}
+    bad = "Room of $1.8B, ticket $280M, target 10.6%, probability 25%."
+    assert verify_brief(bad, ctx)["unverified"] == ["$1.8B", "$280M", "10.6%", "25%"]
+
+
+def test_brief_without_figures_verifies():
+    from lpintel.briefs import verify_brief
+    assert verify_brief("### Snapshot\n- No figures here, just 2026 and 3 contacts.", {}) == \
+        {"checked": 0, "unverified": []}

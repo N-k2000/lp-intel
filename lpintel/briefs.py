@@ -14,6 +14,9 @@ is produced, so the app always works.
 
 import json
 import os
+import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 
 import pandas as pd
 
@@ -317,6 +320,81 @@ def template_brief(c: dict) -> str:
 ### Data gaps to fix
 {gaps}
 """
+
+
+# ---------- hallucination check ----------
+#
+# Every dollar amount and percentage in a brief must trace back to a figure in the context
+# that was sent to the model. Figures are compared at the coarser of the two displayed
+# precisions, so "$2B" matches a context "$1.9B" and "$1,897M" matches "$1.9B", but "$1.8B"
+# does not. Percentage points ("+1.7 pts") count as percentages, since a brief may write
+# a gap as "1.7%".
+
+_MONEY_RE = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)\s*(billion|bn|b|million|mm|mn|m)?\b", re.I)
+_PCT_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b|pct\b"
+                     r"|percentage points?\b|pts?\b)", re.I)
+_BILLIONS = {"billion", "bn", "b"}
+
+
+@dataclass(frozen=True)
+class Figure:
+    kind: str        # "money" (in $M) or "pct"
+    value: Decimal
+    precision: Decimal  # size of one unit in the last displayed digit, e.g. "$1.9B" -> 100 ($M)
+    raw: str         # the text as written, for display
+
+
+def _number(s: str) -> tuple[Decimal, Decimal]:
+    s = s.replace(",", "")
+    decimals = len(s.split(".")[1]) if "." in s else 0
+    return Decimal(s), Decimal(1).scaleb(-decimals)
+
+
+def extract_figures(text: str) -> list[Figure]:
+    """All dollar amounts (normalized to $M) and percentages in a piece of text."""
+    figs = []
+    for m in _MONEY_RE.finditer(text):
+        value, precision = _number(m.group(1))
+        scale = 1000 if (m.group(2) or "").lower() in _BILLIONS else 1  # no unit = $M, the app's convention
+        figs.append(Figure("money", value * scale, precision * scale, m.group(0).strip()))
+    for m in _PCT_RE.finditer(text):
+        value, precision = _number(m.group(1))
+        figs.append(Figure("pct", value, precision, m.group(0).strip()))
+    return figs
+
+
+def _strings(obj):
+    """Every string inside a nested dict/list context."""
+    if isinstance(obj, dict):
+        for v in obj.values():
+            yield from _strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _strings(v)
+    elif isinstance(obj, str):
+        yield obj
+
+
+def _same_after_rounding(a: Figure, b: Figure) -> bool:
+    p = max(a.precision, b.precision)
+    return ((a.value / p).to_integral_value(ROUND_HALF_UP)
+            == (b.value / p).to_integral_value(ROUND_HALF_UP))
+
+
+def verify_brief(text: str, context: dict) -> dict:
+    """Check every $ amount and % in the brief against the figures in the context.
+
+    Returns {"checked": int, "unverified": [figure text as written, ...]}.
+    An empty "unverified" list means every figure traces back to the source data.
+    """
+    source = [f for s in _strings(context) for f in extract_figures(s)]
+    found = extract_figures(text)
+    unverified = []
+    for f in found:
+        if not any(f.kind == s.kind and _same_after_rounding(f, s) for s in source):
+            if f.raw not in unverified:
+                unverified.append(f.raw)
+    return {"checked": len(found), "unverified": unverified}
 
 
 # ---------- generation ----------
