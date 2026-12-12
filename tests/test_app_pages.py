@@ -12,7 +12,9 @@ PAGES = ["Dashboard.py", "pages/1_LP_Explorer.py", "pages/2_Pipeline.py",
 
 @pytest.mark.parametrize("page", PAGES)
 def test_page_renders(page, temp_db):
-    at = AppTest.from_file(str(ROOT / page), default_timeout=30).run()
+    at = AppTest.from_file(str(ROOT / page), default_timeout=30)
+    at.secrets["ANTHROPIC_API_KEY"] = ""   # don't read the real secrets file (see conftest)
+    at.run()
     assert not at.exception, at.exception
 
 

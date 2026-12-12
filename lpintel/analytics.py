@@ -96,3 +96,14 @@ def prospect_scores(lps: pd.DataFrame, commitments: pd.DataFrame, pipeline: pd.D
     cols = ["lp_id", "name", "lp_type", "region", "room_musd", "avg_ticket_musd",
             "room_pts", "strategy_pts", "relationship_pts", "ticket_pts", "score"]
     return cand[cols].sort_values("score", ascending=False).reset_index(drop=True)
+
+
+def changed_rows(original: pd.DataFrame, edited: pd.DataFrame) -> pd.Series:
+    """Boolean mask over `edited`'s rows: True where any value differs from `original` (same index).
+
+    Blank cells (NaN/None/"") count as equal. Both frames are cast to object before filling blanks,
+    because filling a numeric column with "" is deprecated in pandas and will raise in a future version.
+    """
+    before = original.loc[edited.index].astype(object).fillna("")
+    after = edited.astype(object).fillna("")
+    return (after != before).any(axis=1)

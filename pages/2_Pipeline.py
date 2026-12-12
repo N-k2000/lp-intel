@@ -3,7 +3,7 @@ from datetime import date
 import streamlit as st
 
 from lpintel import db
-from lpintel.analytics import STAGES
+from lpintel.analytics import STAGES, changed_rows
 from lpintel.ui import get_conn, get_tables, header
 
 header("Pipeline", "Edit stage, size, probability and next step; changes save to the database")
@@ -34,7 +34,7 @@ edited = st.data_editor(
 
 original = p.set_index("pipeline_id")[["stage", "expected_musd", "probability", "next_step"]]
 changed = edited.set_index("pipeline_id")[["stage", "expected_musd", "probability", "next_step"]]
-diff = changed[(changed.fillna("") != original.loc[changed.index].fillna("")).any(axis=1)]
+diff = changed[changed_rows(original, changed)]
 
 st.write(f"{len(diff)} unsaved change(s)")
 if st.button("Save changes", disabled=diff.empty, type="primary"):

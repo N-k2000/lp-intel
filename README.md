@@ -42,9 +42,13 @@ On Streamlit Community Cloud, put the key in the app's **Secrets** as `ANTHROPIC
 ```bash
 pytest -q
 ```
-62 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
+104 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
 AI output validation, the hallucination check on brief figures, DDQ migration, fund-scoped retrieval, the similarity
-threshold, stale-answer warnings and citation checks, and smoke tests that render every page. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
+threshold, stale-answer warnings and citation checks, and smoke tests that render every page. Edge-case tests
+(`tests/test_edge_cases.py`) cover blank, unicode, very long and injection-style questions, an empty answer library,
+AI failures (network errors, cut-off, empty or malformed replies), date boundaries for staleness, and a brief for every
+LP. Tests never call the real Anthropic API: a fixture in `tests/conftest.py` clears the key and blocks the client for
+every test. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
 
 ## How it works
 

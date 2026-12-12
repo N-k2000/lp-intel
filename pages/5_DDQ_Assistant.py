@@ -30,6 +30,12 @@ funds = get_tables()["funds"].sort_values("fund_id")
 api_key = os.environ.get("ANTHROPIC_API_KEY") or _secret_key()
 today = date.today()
 
+if index.is_empty:
+    st.error("The approved answer library is empty, so there is nothing to search. "
+             "Restore the library (restart the app to reload the standard answers) and try again.",
+             icon="📭")
+    st.stop()
+
 fund_names = dict(zip(funds["fund_id"].astype(int), funds["name"]))
 fund_id = st.selectbox("Fund", list(fund_names), format_func=lambda f: f"{fund_names[f]} ({funds.set_index('fund_id').at[f, 'status']})")
 n_fund = int((library["scope"] == str(fund_id)).sum())

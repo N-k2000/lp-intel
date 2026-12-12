@@ -92,16 +92,25 @@ class DDQIndex:
 
     def __init__(self, library: pd.DataFrame):
         self.library = library.reset_index(drop=True)
-        docs = (self.library["question"] + " " + self.library["question"] + " "
-                + self.library["answer"]).map(normalize)
+        self.vectorizers, self.matrices = [], []
+        if self.library.empty:
+            return   # nothing to index: every question will need a human (see similarity/retrieve)
+        docs = (self.library["question"].fillna("") + " " + self.library["question"].fillna("") + " "
+                + self.library["answer"].fillna("")).map(normalize)
         self.vectorizers = [
             TfidfVectorizer(stop_words=_STOP_WORDS, ngram_range=(1, 2), sublinear_tf=True),
             TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True),
         ]
         self.matrices = [v.fit_transform(docs) for v in self.vectorizers]
 
+    @property
+    def is_empty(self) -> bool:
+        return not self.matrices
+
     def similarity(self, question: str) -> np.ndarray:
         """Cosine similarity (0-1) of the question to every library entry."""
+        if self.is_empty:
+            return np.zeros(len(self.library))
         q = normalize(question)
         return np.mean([linear_kernel(v.transform([q]), m).ravel()
                         for v, m in zip(self.vectorizers, self.matrices)], axis=0)
@@ -116,7 +125,7 @@ class DDQIndex:
 
         fund_id is required on purpose: there is no way to search across every fund's answers.
         """
-        if not question or not question.strip():
+        if self.is_empty or not question or not question.strip():
             return pd.DataFrame(columns=RESULT_COLUMNS)
         allowed = np.flatnonzero(self.in_scope(fund_id))       # filter BEFORE ranking
         scores = self.similarity(question)[allowed]
