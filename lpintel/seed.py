@@ -11,6 +11,7 @@ import random
 from datetime import date, timedelta
 
 from . import db
+from .ddq_library import ANSWERS, APPROVED_BY, DDQ_FUND
 
 OUR_FIRM = "Northbridge Partners"   # the fictional firm whose IR team uses this tool
 TODAY = date(2026, 12, 10)
@@ -182,6 +183,19 @@ def seed(conn=None, rng_seed: int = 7) -> None:
     insert("commitments", commitments)
     insert("pipeline", pipeline)
     insert("meetings", meetings)
+    conn.commit()
+    seed_ddq(conn)
+
+
+def seed_ddq(conn=None) -> None:
+    """(Re)load the fictional DDQ answer library."""
+    conn = conn or db.connect()
+    conn.execute("DELETE FROM ddq_answers")
+    conn.executemany(
+        "INSERT INTO ddq_answers (answer_id, fund, category, question, answer, approved_by, approved_on,"
+        " is_fictional) VALUES (?,?,?,?,?,?,?,1)",
+        [(f"DDQ-{i:03d}", DDQ_FUND, cat, q, a, APPROVED_BY, _d(30 + 7 * i))
+         for i, (cat, q, a) in enumerate(ANSWERS, start=1)])
     conn.commit()
 
 

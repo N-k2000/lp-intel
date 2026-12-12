@@ -1,4 +1,5 @@
 streamlit>=1.40
 pandas>=2.2
 anthropic>=0.40
+scikit-learn>=1.5
 pytest>=8.0

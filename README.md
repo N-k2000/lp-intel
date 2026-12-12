@@ -4,6 +4,7 @@ An internal tool for an Investor Relations team at a private investment firm. It
 fundraising pipeline tracking, AI meeting prep and CRM data-quality checks into one app.
 
 > **All data is synthetic.** Every LP, person, manager and fund is fictional ("Northbridge Partners" is a made-up firm).
+> The DDQ answer library describes a fictional "Northbridge Structured Credit Fund" with invented people and service providers.
 > The data loader is built so real sources (a CRM export, Preqin/Dakota extracts, public pension commitment reports) could replace it.
 
 ## What it does
@@ -15,6 +16,7 @@ fundraising pipeline tracking, AI meeting prep and CRM data-quality checks into 
 | **Pipeline** | Editable pipeline by fund and coverage officer; changes save to the database. | Coverage officers |
 | **Meeting Prep (AI)** | One-click, one-page brief before an LP meeting. Shows the tokens saved by sending only relevant context. | Coverage officers |
 | **Data Quality** | Rule-based checks (missing/malformed emails, stale contacts, impossible percentages, duplicates, unowned pipeline) plus field completeness. | IR ops, CRM owners |
+| **DDQ Assistant** | Paste a due-diligence question: finds the 3 most similar approved answers (with similarity scores) and drafts a reply that cites the answer IDs it used, or flags "Needs human answer". | IR, investor services, legal |
 
 ## Run it locally
 
@@ -39,8 +41,9 @@ On Streamlit Community Cloud, put the key in the app's **Secrets** as `ANTHROPIC
 ```bash
 pytest -q
 ```
-18 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
-AI output validation, the hallucination check on brief figures, and a smoke test that renders every page. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
+43 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
+AI output validation, the hallucination check on brief figures, DDQ retrieval, the similarity threshold and
+citation checks, and smoke tests that render every page. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
 
 ## How it works
 
@@ -52,6 +55,8 @@ lpintel/
   analytics.py              Pure calculations: allocation room, fund progress, prospect scores
   quality.py                Data-quality rules, completeness, quality score
   briefs.py                 Context builder + prompt + LLM call (with template fallback)
+  ddq.py                    DDQ retrieval (TF-IDF), similarity gate, cited drafting
+  ddq_library.py            ~40 approved DDQ answers for a fictional structured credit fund
 tests/                      pytest suite
 ```
 
@@ -64,6 +69,10 @@ Design choices:
   see *why* an LP ranks where it does.
 - **Token-efficient AI.** The brief sends one LP's compact context (~500 tokens) instead of the whole CRM (~9,000),
   a fixed system prompt that can be cached, and a capped output length. The exact prompt is visible in the app.
+- **Retrieval before generation (DDQ).** Answers are drafted only from approved library text, every sentence
+  cites its source ID (e.g. `[DDQ-019]`), and citations to answers that weren't retrieved are rejected. Two gates
+  decide when a human must answer: a TF-IDF similarity threshold (0.17), and the model itself replying that none
+  of the matches apply (keyword overlap such as "business travel" vs "business continuity" can pass the first gate).
 - **Hallucination check.** Every dollar amount and percentage in a brief is checked against the data sent to the
   model (allowing for rounding). The page shows "All figures verified" or lists any figure that doesn't trace back.
 
@@ -72,6 +81,10 @@ Design choices:
 - `room_musd = max(gap_pct, 0) / 100 x AUM`
 - Weighted pipeline = sum of `expected size x probability` over open stages (Prospect, Intro Meeting, Due Diligence, Soft Circle)
 - Prospect score (0-100) = room 40 + strategy history 30 + existing relationship 20 + ticket >= $25M 10
+- DDQ similarity = mean of cosine similarities from word (1-2 gram) and character (3-5 gram) TF-IDF, after expanding
+  DDQ shorthand (OC, IC, FX, LP, NAV, key man). Below 0.17 the question is flagged "Needs human answer".
+  TF-IDF matches words, not meaning: a question phrased very differently from the library (e.g. "senior people"
+  instead of "key investment professionals") can fall below the threshold. Embeddings would be the next step.
 
 ## Ideas for next steps
 - Salesforce / Snowflake connector in place of SQLite; nightly sync with data-lineage logging

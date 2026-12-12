@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS meetings (
     attendees       TEXT,
     notes           TEXT
 );
+
+-- Approved DDQ answers for the FICTIONAL "Northbridge Structured Credit Fund" (synthetic demo content)
+CREATE TABLE IF NOT EXISTS ddq_answers (
+    answer_id       TEXT PRIMARY KEY,   -- e.g. DDQ-007, cited in drafted answers
+    fund            TEXT NOT NULL,
+    category        TEXT NOT NULL,
+    question        TEXT NOT NULL,
+    answer          TEXT NOT NULL,
+    approved_by     TEXT,
+    approved_on     TEXT,
+    is_fictional    INTEGER NOT NULL DEFAULT 1
+);
 """
 
 TABLES = ["lps", "contacts", "funds", "commitments", "pipeline", "meetings"]
@@ -104,6 +116,15 @@ def read_table(conn: sqlite3.Connection, table: str) -> pd.DataFrame:
 
 def load_all(conn: sqlite3.Connection) -> dict[str, pd.DataFrame]:
     return {t: read_table(conn, t) for t in TABLES}
+
+
+def read_ddq(conn: sqlite3.Connection) -> pd.DataFrame:
+    """The DDQ answer library. Kept out of TABLES because it is not CRM data."""
+    return pd.read_sql_query("SELECT * FROM ddq_answers ORDER BY answer_id", conn)
+
+
+def ddq_is_empty(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT COUNT(*) FROM ddq_answers").fetchone()[0] == 0
 
 
 def update_pipeline_row(conn, pipeline_id: int, stage: str, expected_musd: float,
