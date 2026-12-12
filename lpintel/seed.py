@@ -11,7 +11,7 @@ import random
 from datetime import date, timedelta
 
 from . import db
-from .ddq_library import ANSWERS, APPROVED_BY, DDQ_FUND
+from .ddq_library import FIRM, SC_FUND, library_rows
 
 OUR_FIRM = "Northbridge Partners"   # the fictional firm whose IR team uses this tool
 TODAY = date(2026, 12, 10)
@@ -22,6 +22,9 @@ FUNDS = [
     ("Northbridge Credit Opportunities III", "Private Credit", 2026, 2500, "Fundraising"),
     ("Northbridge Tech Growth II", "Growth Equity", 2027, 2500, "Pre-marketing"),
     ("Northbridge Life Sciences IV", "Life Sciences", 2025, 1200, "Closed"),
+    # Fictional fund the DDQ library was first written for (fund_id 5). Only used by the DDQ Assistant;
+    # appended last so the random data generated for funds 1-3 is unchanged.
+    (SC_FUND["name"], SC_FUND["strategy"], SC_FUND["vintage"], SC_FUND["target_musd"], SC_FUND["status"]),
 ]
 
 LP_TYPES = {
@@ -187,17 +190,39 @@ def seed(conn=None, rng_seed: int = 7) -> None:
     seed_ddq(conn)
 
 
+def _ddq_records(conn) -> list[tuple]:
+    """Library rows with fund names resolved to this database's fund_ids (as text)."""
+    db.ensure_fund(conn, SC_FUND)
+    fund_ids = dict(conn.execute("SELECT name, fund_id FROM funds").fetchall())
+    missing = {r["scope_fund"] for r in library_rows() if r["scope_fund"]} - set(fund_ids)
+    if missing:
+        raise ValueError(f"DDQ library refers to funds not in the funds table: {sorted(missing)}")
+    return [(r["answer_id"], FIRM if r["scope_fund"] is None else str(fund_ids[r["scope_fund"]]),
+             r["category"], r["question"], r["answer"], r["owner"], _d(r["reviewed_days_ago"]))
+            for r in library_rows()]
+
+
+_DDQ_INSERT = ("INSERT {verb} INTO ddq_answers (answer_id, scope, category, question, answer, owner,"
+               " last_reviewed) VALUES (?,?,?,?,?,?,?)")
+
+
 def seed_ddq(conn=None) -> None:
-    """(Re)load the fictional DDQ answer library."""
+    """(Re)load the full fictional DDQ answer library, replacing whatever is there."""
     conn = conn or db.connect()
     conn.execute("DELETE FROM ddq_answers")
-    conn.executemany(
-        "INSERT INTO ddq_answers (answer_id, fund, category, question, answer, approved_by, approved_on,"
-        " is_fictional) VALUES (?,?,?,?,?,?,?,1)",
-        [(f"DDQ-{i:03d}", DDQ_FUND, cat, q, a, APPROVED_BY, _d(30 + 7 * i))
-         for i, (cat, q, a) in enumerate(ANSWERS, start=1)])
+    conn.executemany(_DDQ_INSERT.format(verb=""), _ddq_records(conn))
     conn.commit()
 
+
+def ensure_ddq(conn) -> int:
+    """Add library answers that are missing (by answer_id) without touching existing ones.
+
+    Used to upgrade databases created by older versions of the app. Returns rows added.
+    """
+    before = conn.execute("SELECT COUNT(*) FROM ddq_answers").fetchone()[0]
+    conn.executemany(_DDQ_INSERT.format(verb="OR IGNORE"), _ddq_records(conn))
+    conn.commit()
+    return conn.execute("SELECT COUNT(*) FROM ddq_answers").fetchone()[0] - before
 
 if __name__ == "__main__":
     seed()

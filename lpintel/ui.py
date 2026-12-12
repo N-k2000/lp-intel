@@ -10,8 +10,8 @@ def get_conn():
     conn = db.connect()
     if db.is_empty(conn):
         seed.seed(conn)
-    elif db.ddq_is_empty(conn):   # databases created before the DDQ library existed
-        seed.seed_ddq(conn)
+    else:   # databases created by older versions: add the fund and any missing DDQ answers
+        seed.ensure_ddq(conn)
     return conn
 
 
