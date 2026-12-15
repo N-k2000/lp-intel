@@ -1,132 +1,189 @@
 # LP Intelligence & Pipeline Tracker
 
-An internal tool for an Investor Relations team at a private investment firm. It brings LP research,
-fundraising pipeline tracking, AI meeting prep and CRM data-quality checks into one app.
+**An internal tool for a private equity firm's Investor Relations team.** It brings LP research, fundraising
+pipeline tracking, AI meeting prep, DDQ answer drafting and CRM data-quality checks into one app.
 
-> **All data is synthetic.** Every LP, person, manager and fund is fictional ("Northbridge Partners" is a made-up firm).
-> The DDQ answer library (firm-level and per-fund answers, including a fictional "Northbridge Structured Credit Fund I")
-> uses invented people, service providers, track records and policies.
-> The data loader is built so real sources (a CRM export, Preqin/Dakota extracts, public pension commitment reports) could replace it.
+### ▶ Live app: **[example-lp-dashboard.streamlit.app](https://example-lp-dashboard.streamlit.app/)**
 
-## What it does
+[![tests](https://github.com/N-k2000/lp-intel/actions/workflows/tests.yml/badge.svg)](https://github.com/N-k2000/lp-intel/actions/workflows/tests.yml)
+&nbsp;Python · pandas · Streamlit · SQLite · scikit-learn · Anthropic Claude API · 104 pytest tests
 
-| Page | What it answers | Who uses it |
-|---|---|---|
-| **Dashboard** | How close is each fund to its target, counting probability-weighted pipeline? | IR leadership |
-| **LP Explorer** | Which LPs are under-allocated to private equity, how much room do they have, what have they committed before? Ranks prospects for each fund. | IR analysts, coverage officers |
-| **Pipeline** | Editable pipeline by fund and coverage officer; changes save to the database. | Coverage officers |
-| **Meeting Prep (AI)** | One-click, one-page brief before an LP meeting. Shows the tokens saved by sending only relevant context. | Coverage officers |
-| **Data Quality** | Rule-based checks (missing/malformed emails, stale contacts, impossible percentages, duplicates, unowned pipeline) plus field completeness. | IR ops, CRM owners |
-| **DDQ Assistant** | Pick a fund and paste a due-diligence question: finds the 3 most similar approved answers from that fund and the firm (with score, scope, owner and review date) and drafts a reply citing the answer IDs it used, or flags "Needs human answer". Warns "Review before sending" if a cited answer is over 12 months old. | IR, investor services, legal |
+> **All data is synthetic.** "Northbridge Partners" and every LP, person, fund, track record and DDQ answer are
+> fictional. The data loader is built so real sources (a CRM export, Preqin/PitchBook extracts, public pension
+> commitment reports) could replace it.
 
-## Run it locally
+---
+
+## The problem
+
+An IR team raising a fund works from a CRM, spreadsheets, third-party LP databases and email. The same
+questions come up every week:
+
+- *How close is each fund to its target, realistically?*
+- *Which LPs have room to commit more to private equity, and which have backed this strategy before?*
+- *What do I need to know before tomorrow's meeting with this pension?*
+- *How did we answer this DDQ question last time, for this fund?*
+- *Can we trust the CRM data behind all of this?*
+
+This app answers each one on its own page.
+
+---
+
+## A 3-minute tour of the live app
+
+| Step | Page | What to try | What it shows |
+|---|---|---|---|
+| 1 | **Dashboard** | Look at the progress bars | Each fund's progress to target, counting probability-weighted pipeline |
+| 2 | **LP Explorer → Prospect ranking** | Pick a fund | LPs not yet in that fund's pipeline, ranked by a transparent 0–100 score |
+| 3 | **Meeting Prep** | Pick any LP and click *Generate brief* | A one-page brief, with every figure checked against the source data |
+| 4 | **DDQ Assistant** | Ask *"What are the management fee and carried interest terms?"*, then switch funds | Drafts that cite approved answers and only use the chosen fund's answers |
+| 5 | **DDQ Assistant** | Ask *"What is your parental leave policy?"* | Flags "Needs human answer" instead of guessing |
+| 6 | **Data Quality** | Filter to High severity | Deliberately planted CRM errors, caught by rule-based checks |
+
+---
+
+## Pages
+
+### 1. Dashboard: *how close is each fund to target?*
+Headline figures (LPs tracked, open pipeline, committed capital, data-quality score), a progress bar per fund
+and pipeline totals by stage. Progress counts committed capital plus **probability-weighted pipeline**, because
+a $200M prospect at 10% probability is not $200M.
+
+### 2. LP Explorer: *who has room to commit, and who fits this fund?*
+- **All LPs:** a filterable table of AUM, PE target vs actual allocation, the gap, and **dollar room under
+  target**. It can be exported to CSV.
+- **LP profile:** a single LP's commitment history, contacts and meeting notes.
+- **Prospect ranking:** scores LPs not yet in a fund's pipeline on room (40), prior commitments to the strategy
+  (30), existing relationship with the firm (20) and ticket size (10). Each component is shown, so a coverage
+  officer can see *why* an LP ranks where it does.
+
+### 3. Pipeline: *where is every LP in the process?*
+An editable grid filtered by fund and coverage officer. Stage, expected size, probability and next step can be
+changed, and only the changed rows are saved to the database.
+
+### 4. Meeting Prep (AI): *what do I need to know before this meeting?*
+A one-click, six-section brief: Snapshot, Relationship & history, Fit for this fund, Talking points, Questions to
+ask, Data gaps to fix.
+- **Token-efficient:** it sends one LP's compact context (~600 tokens) instead of the whole CRM (~8,900),
+  about 93% less. The page shows both numbers, and the exact prompt can be inspected.
+- **Figure check:** every $ amount and % in the brief is checked against the source data, allowing for rounding.
+  The page shows either *All figures verified* or a list of figures that don't match.
+- **Always works:** with no API key, or if the AI reply is cut off or malformed, it falls back to a
+  deterministic template brief.
+- Meetings logged on the page appear in the next brief.
+
+### 5. Data Quality: *can we trust the data?*
+Rule-based checks, grouped by severity:
+
+| Severity | Examples |
+|---|---|
+| High | missing or malformed emails, missing AUM, impossible percentages, open pipeline with no size |
+| Medium | contacts unverified for 12+ months, duplicates, LPs with no contacts, unowned pipeline, late-stage deals untouched for 60+ days |
+| Low | missing titles, LP profiles not refreshed for 6+ months |
+
+The page also shows field-completeness bars, an overall 0–100 score and a CSV export of issues. A missing
+consultant is reported as completeness, not as an error, because many LPs don't use one.
+
+### 6. DDQ Assistant: *how did we answer this before, for this fund?*
+Pick a fund and paste a due-diligence question. The assistant finds the 3 most similar answers in a library of
+102 approved answers and shows each one's similarity score, scope, owner and review date. It then drafts a
+reply in which **every sentence cites an approved answer ID**.
+- **Fund-scoped:** it searches only that fund's answers plus firm-level answers. Fee and carry questions are
+  worded the same for every fund, so this stops another fund's terms from being returned. A citation to an
+  answer that wasn't retrieved is rejected.
+- **Needs human answer:** if the best match scores below 0.17, no draft is written and no AI call is made.
+- **Review before sending:** a warning appears if a cited answer hasn't been reviewed in 12+ months.
+
+---
+
+## How the AI is kept honest
+
+In finance, a wrong number in front of an LP is worse than no number. The safeguards are:
+
+1. **Retrieval before generation.** The model sees only the relevant facts: one LP, or the top approved answers
+   for one fund.
+2. **Pre-formatted figures.** Numbers arrive already formatted ("$1.9B", "+1.7 pts"), and the model is told not
+   to do its own arithmetic.
+3. **Constrained output.** Fixed sections, a word limit and required citations.
+4. **Checking after generation.** Every figure is verified, citations are checked against what was retrieved,
+   and the structure is validated.
+5. **Fallbacks.** A deterministic template if the AI is unavailable or its output is unusable, and an explicit
+   "needs a human" path for questions the library doesn't cover.
+
+---
+
+## Key formulas
+
+| Measure | Formula |
+|---|---|
+| Allocation gap | `PE target % − PE actual %` |
+| Room under target | `max(gap, 0) / 100 × AUM`; left blank if any input is missing or impossible |
+| Weighted pipeline | `Σ expected size × probability` over Prospect, Intro Meeting, Due Diligence and Soft Circle |
+| % to target | `(committed + weighted pipeline) / fund target` |
+| Prospect score (0–100) | `room/max room × 40 + strategy history 30 + relationship 20 + ticket ≥ $25M 10` |
+| Data-quality score | `100 − 100 × (3·High + 1.5·Medium + 0.5·Low) / (3 × records checked)` |
+| DDQ similarity | mean of word (1–2 gram) and character (3–5 gram) TF-IDF cosine similarity; below 0.17 = needs a human |
+
+---
+
+## Architecture
+
+```
+Dashboard.py, pages/   UI only (Streamlit): reads data, calls the library, renders
+lpintel/
+  db.py                SQLite schema and read/write helpers
+  seed.py              synthetic data generator (with planted data-quality issues)
+  analytics.py         pure calculations: allocation room, fund progress, prospect scores
+  quality.py           data-quality rules, completeness, score
+  briefs.py            brief context builder, prompt, LLM call, figure check, template fallback
+  ddq.py               fund-scoped TF-IDF retrieval, similarity threshold, staleness, cited drafting
+  ddq_library.py       ~100 fictional approved DDQ answers (firm-level and per fund)
+tests/                 pytest suite, run by GitHub Actions on every push
+```
+
+**Design choices**
+- **Logic separated from UI.** Every calculation is a plain, tested function, so it could be reused by a
+  scheduled report or another front end.
+- **Never guess on bad data.** Missing or impossible inputs give *Unknown* and appear on the Data Quality page,
+  instead of producing a misleading number.
+- **Transparent over clever.** An additive prospect score and visible similarity scores, so users can trust the
+  output and argue with it.
+
+## Testing
+
+**104 tests** cover the allocation maths, pipeline weighting, prospect scoring, data-quality rules, the
+brief builder and figure check, AI output validation, DDQ fund scoping, the similarity threshold, staleness and
+citation checks, plus smoke tests that render every page. Edge cases include blank, unicode, very long and
+prompt-injection-style questions, an empty answer library, AI failures (network errors, truncated, empty or
+malformed replies) and date boundaries. Tests never call the real API.
+
+```bash
+pytest -q
+```
+
+## Run locally
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-streamlit run Dashboard.py         # opens http://localhost:8501
+streamlit run Dashboard.py         # http://localhost:8501
 ```
 
-The database (`data/lpintel.db`) is created and filled with synthetic data on first run.
-To reset it: `python -m lpintel.seed`.
+The SQLite database is created and filled with synthetic data on first run (reset with `python -m lpintel.seed`).
+To use the Claude API for briefs and DDQ drafts, set `ANTHROPIC_API_KEY`. Without it, the app uses its template
+fallbacks.
 
-**Optional: use a real LLM for briefs.** Without a key the app writes briefs from a template, so it always works.
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...     # Windows PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
-```
-On Streamlit Community Cloud, put the key in the app's **Secrets** as `ANTHROPIC_API_KEY = "..."`. Never commit it.
+## Limitations and next steps
 
-## Tests
+- **DDQ search matches words, not meaning.** A very differently worded question can fall below the threshold.
+  Embeddings are the next step, keeping the same fund scoping and safeguards.
+- **The prospect score weights are a reasoned starting point**, not fitted to outcomes. With real data, I'd
+  backtest them against which LPs actually committed.
+- **Production path:** a Salesforce/DealCloud or Snowflake connector instead of SQLite, sign-in and an audit
+  trail on pipeline edits, a weekly data-completeness email to record owners, and FastAPI + React if the tool
+  outgrows Streamlit.
 
-```bash
-pytest -q
-```
-104 tests cover the allocation math, pipeline weighting, prospect scoring, data-quality rules, the brief builder,
-AI output validation, the hallucination check on brief figures, DDQ migration, fund-scoped retrieval, the similarity
-threshold, stale-answer warnings and citation checks, and smoke tests that render every page. Edge-case tests
-(`tests/test_edge_cases.py`) cover blank, unicode, very long and injection-style questions, an empty answer library,
-AI failures (network errors, cut-off, empty or malformed replies), date boundaries for staleness, and a brief for every
-LP. Tests never call the real Anthropic API: a fixture in `tests/conftest.py` clears the key and blocks the client for
-every test. GitHub Actions runs them on every push (`.github/workflows/tests.yml`).
-
-## How it works
-
-```
-Dashboard.py, pages/        UI only (Streamlit). Reads tables, calls the library, renders.
-lpintel/
-  db.py                     SQLite schema + read/write helpers
-  seed.py                   Synthetic data generator (with planted data-quality issues)
-  analytics.py              Pure calculations: allocation room, fund progress, prospect scores
-  quality.py                Data-quality rules, completeness, quality score
-  briefs.py                 Context builder + prompt + LLM call (with template fallback)
-  ddq.py                    DDQ retrieval (TF-IDF, fund-scoped), similarity gate, staleness, cited drafting
-  ddq_library.py            ~100 fictional approved DDQ answers: firm-level + per fund
-tests/                      pytest suite
-```
-
-Design choices:
-- **Logic separated from UI.** Every calculation lives in `lpintel/` as a plain function, so it can be tested
-  and reused (for example by a scheduled report) without the web app.
-- **Never guess on bad data.** If AUM or an allocation figure is missing or impossible, the room calculation returns
-  *Unknown* and the record shows up on the Data Quality page, rather than producing a misleading number.
-- **Transparent scoring.** The prospect score is additive and every component is shown, so a coverage officer can
-  see *why* an LP ranks where it does.
-- **Token-efficient AI.** The brief sends one LP's compact context (~500 tokens) instead of the whole CRM (~9,000),
-  a fixed system prompt that can be cached, and a capped output length. The exact prompt is visible in the app.
-- **Retrieval before generation (DDQ).** Answers are drafted only from approved library text, scoped to one fund
-  plus firm-level answers, with every sentence citing its source ID. See the DDQ Assistant section below.
-- **Hallucination check.** Every dollar amount and percentage in a brief is checked against the data sent to the
-  model (allowing for rounding). The page shows "All figures verified" or lists any figure that doesn't trace back.
-
-### DDQ Assistant
-
-**Library.** The `ddq_answers` table holds approved answers with `answer_id, scope, category, question, answer, owner,
-last_reviewed`. `scope` is `Firm` (applies to every fund) or a `fund_id` from `funds`. The fictional library has
-~20 firm-level answers (overview, ownership, compliance, cybersecurity, business continuity, valuation policy, ESG,
-operations), ~10 per fund (strategy, team, track record, risk management, terms), and the original 42 answers for
-"Northbridge Structured Credit Fund I" (fund 5, added as a closed fund so it doesn't appear on fundraising pages).
-IDs are grouped by scope: `DDQ-001..042` structured credit, `DDQ-1xx` firm, `DDQ-2xx..5xx` funds 1-4.
-Databases created by the earlier single-fund version are migrated automatically on connect (every row kept,
-scoped to fund 5), then missing answers are added by ID without overwriting existing ones.
-
-**Retrieval is fund-scoped.** You must pick a fund; `retrieve(question, fund_id)` filters to that fund's answers plus
-firm-level answers *before* ranking, so another fund's answer can never be returned, however similar its wording.
-Many DDQ questions are identical across funds ("What are the management fee and carried interest terms?"), which is
-exactly where mixing funds would be dangerous. A drafted citation to an answer that wasn't retrieved, including
-another fund's, is rejected.
-
-**Safeguards.**
-- *Needs human answer:* if the best similarity is below 0.17, no draft is written and the API isn't called. The
-  model can also reply that none of the matches apply (keyword overlap such as "business travel" vs "business
-  continuity" can pass the threshold).
-- *Review before sending:* if any **cited** answer was last reviewed more than 12 months ago (or has no review date),
-  the draft shows a warning listing those answers and their owners. Retrieved-but-uncited answers don't trigger it.
-- Every match shows its similarity score, scope (Firm or fund name), owner and last-reviewed date.
-
-**Similarity.** Mean of cosine similarities from word (1-2 gram) and character (3-5 gram) TF-IDF, after expanding DDQ
-shorthand (OC, IC, FX, LP, NAV, AUM, carry, BCP, KYC, AML, key man). The vectorizers are fitted on the whole library so
-scores are comparable across funds. The 0.17 threshold was calibrated on paraphrased in-scope questions and
-out-of-scope ones; it is a first filter, not a guarantee.
-
-**Limitations.** TF-IDF matches words, not meaning: a question phrased very differently from the library (e.g.
-"Who leads the fund?") can fall below the threshold, and a word shared with an unrelated answer can lift a score
-("favorite restaurant in London" scores just under 0.17 against the firm's offices answer). Questions worded
-identically across funds score lower than unique ones because TF-IDF down-weights common wording. Embeddings would
-be the next step. Review dates are synthetic and relative to 10 Dec 2026, so more answers turn stale as time passes.
-
-### Key formulas
-- `gap_pct = PE target % - PE actual %`
-- `room_musd = max(gap_pct, 0) / 100 x AUM`
-- Weighted pipeline = sum of `expected size x probability` over open stages (Prospect, Intro Meeting, Due Diligence, Soft Circle)
-- Prospect score (0-100) = room 40 + strategy history 30 + existing relationship 20 + ticket >= $25M 10
-- DDQ similarity = mean(word TF-IDF cosine, character TF-IDF cosine) over the selected fund + firm answers;
-  below 0.17 = "Needs human answer"; cited answer last reviewed > 12 months ago = "Review before sending"
-
-## Ideas for next steps
-- Salesforce / Snowflake connector in place of SQLite; nightly sync with data-lineage logging
-- Sign-in and per-user views; audit trail on pipeline edits
-- Scheduled weekly "data completeness" email to record owners
-- React or Next.js front end over a FastAPI service if the tool outgrows Streamlit
+---
 
 Built with Claude Code.
